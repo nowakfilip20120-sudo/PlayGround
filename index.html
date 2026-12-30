@@ -178,11 +178,11 @@ function update(dt){
   if(mx||mz){const l=Math.hypot(mx,mz)||1,mx2=mx/l,mz2=mz/l,speed=(keys.ShiftLeft?6:4)*dt; player.x+=(-Math.sin(player.a)*mx2+Math.cos(player.a)*mz2)*speed; player.z+=(-Math.cos(player.a)*mx2-Math.sin(player.a)*mz2)*speed; bobPhase+=dt*(keys.ShiftLeft?12:8); player.x=Math.max(-12,Math.min(12,player.x)); player.z=Math.max(-12,Math.min(12,player.z));}
   // Camera aim follows pointer offset
   if(document.pointerLockElement===canvas){
-    player.a+=mouse.dx*.0022;
+    player.a-=mouse.dx*.0022;
     mouse.dx=0;
   } else if(!matchMedia('(pointer:coarse)').matches){
     const normalized=(mouse.x-W/2)/(W/2);
-    player.a+=(normalized*.012)*dt*10;
+    player.a-=normalized*.012*dt*10;
   }
   player.a=Math.atan2(Math.sin(player.a),Math.cos(player.a));
   spawnTimer-=dt;if(spawnTimer<=0&&enemies.filter(e=>!e.dead).length<(5+level*2)){spawnEnemy();spawnTimer=Math.max(.35,rand(.8,1.8)-level*.08)}

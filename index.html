@@ -29,6 +29,14 @@
     #ammo strong { display:inline-block; font-size:58px; line-height:.82; }
     #ammo small { color:#8fa2aa; font-size:20px; }
     #ammo div { margin-top:9px; color:var(--cyan); font-size:12px; letter-spacing:3px; }
+    #levelHud { position:absolute; top:18px; left:50%; transform:translateX(-50%); text-align:center; font-family:monospace; letter-spacing:2px; color:#a9d4dc; font-size:12px; }
+    #levelHud strong { display:block; color:var(--orange); font-size:18px; margin-top:3px; }
+    #weaponWheel { position:absolute; left:50%; bottom:23px; transform:translateX(-50%); display:flex; gap:6px; }
+    #weaponWheel span { padding:7px 9px; border:1px solid #ffffff35; background:#05080ab8; color:#8fa2aa; font:11px monospace; }
+    #weaponWheel span.active { border-color:var(--orange); color:white; background:#b66b2870; }
+    #enemyHealth { position:absolute; display:none; left:50%; top:61%; transform:translateX(-50%); width:150px; height:6px; background:#30191a; border:1px solid #000; }
+    #enemyHealth small { position:absolute; bottom:8px; width:100%; text-align:center; font:10px monospace; color:#fff; letter-spacing:1px; }
+    #enemyHealth i { display:block; width:100%; height:100%; background:#ff655f; transition:width .1s; }
     #crosshair { position:absolute; left:50%; top:50%; width:22px; height:22px; transform:translate(-50%,-50%); }
     #crosshair:before,#crosshair:after { content:""; position:absolute; background:rgba(255,255,255,.9); box-shadow:0 0 3px #000; }
     #crosshair:before { width:22px; height:2px; left:0; top:10px; clip-path:polygon(0 0,7px 0,7px 100%,0 100%,0 0,15px 0,22px 0,22px 100%,15px 100%,15px 0); }
@@ -55,10 +63,11 @@
 <body>
   <canvas id="game"></canvas>
   <div id="hud">
-    <div id="top"><div class="logo">ROGUE<b>//CORE</b></div><div id="score"><div>ELIMINATIONS</div><strong id="kills">0</strong></div></div>
-    <div id="objective"><span>ACTIVE CONTRACT</span><strong id="contract">SECURE THE CORE · 0/12</strong></div>
+    <div id="top"><div class="logo">ROGUE<b>//CORE</b></div><div id="levelHud"><span>LOCATION</span><strong id="levelName">DOCK 01</strong></div><div id="score"><div>ELIMINATIONS</div><strong id="kills">0</strong></div></div>
+    <div id="objective"><span>ACTIVE CONTRACT</span><strong id="contract">SECURE THE CORE · 0/8</strong></div>
     <div id="crosshair"></div><div id="hit"></div><div id="damage"></div>
-    <div id="notice"></div>
+    <div id="notice"></div><div id="enemyHealth"><small id="targetLabel">TARGET · 100 HP</small><i></i></div>
+    <div id="weaponWheel"><span class="active" data-weapon="0">1 VX-9</span><span data-weapon="1">2 M12</span><span data-weapon="2">3 SR-8</span></div>
     <div id="bottom"><div id="health"><div id="healthLabel"><span id="hp">100</span></div><div class="bar"><div id="healthFill"></div></div></div><div id="ammo"><strong id="mag">24</strong><small> / 96</small><div id="weapon">VX-9 CARBINE</div></div></div>
   </div>
   <div id="menu"><div class="panel"><h1>ROGUE<span>//CORE</span></h1><p>Eliminate the hostile drones. Hold the arena. Survive the raid.</p><p>WASD — MOVE &nbsp;·&nbsp; MOUSE — AIM &nbsp;·&nbsp; CLICK — FIRE<br>R — RELOAD &nbsp;·&nbsp; SHIFT — SPRINT</p><button id="start">DEPLOY</button></div></div>
@@ -69,28 +78,40 @@ const canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
 let W,H,dpr;
 function resize(){ dpr=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; canvas.width=W*dpr; canvas.height=H*dpr; canvas.style.width=W+'px'; canvas.style.height=H+'px'; ctx.setTransform(dpr,0,0,dpr,0,0); }
 addEventListener('resize',resize); resize();
-const keys={}, mouse={x:W/2,y:H/2,down:false};
-let running=false, last=0, time=0, kills=0, hp=100, mag=24, reserve=96, shake=0, flash=0, hitFlash=0;
+const keys={}, mouse={x:W/2,y:H/2,dx:0,down:false};
+let running=false, last=0, time=0, kills=0, hp=100, level=1, shake=0, flash=0, hitFlash=0;
+const weapons=[
+  {name:'VX-9 CARBINE',mag:24,reserve:96,ammo:24,damage:34,cool:.12,reload:1.1,range:18},
+  {name:'M12 SHOTGUN',mag:8,reserve:40,ammo:8,damage:18,cool:.55,reload:1.5,range:10,pellets:5},
+  {name:'SR-8 DMR',mag:12,reserve:36,ammo:12,damage:70,cool:.38,reload:1.25,range:30}
+];
+let weaponIndex=0, mag=24, reserve=96;
 const player={x:0,z:0,a:0,cool:0,reload:0};
 let enemies=[], particles=[], bullets=[], spawnTimer=0;
+const locations=['DOCK 01','POWER DISTRICT','OBSIDIAN YARD','CORE SECTOR','NIGHT FOUNDRY'];
 
-function rand(a,b){return a+Math.random*(b-a)}
+function rand(a,b){return a+Math.random()*(b-a)}
 function dist(a,b,c,d){return Math.hypot(a-c,b-d)}
 function spawnEnemy(){
-  const a=Math.random()*Math.PI*2, r=rand(7,14);
-  enemies.push({x:player.x+Math.cos(a)*r,z:player.z+Math.sin(a)*r,hp:2,stagger:0,cool:rand(.8,2),bob:rand(0,6),hit:0,dead:false});
+  const a=Math.random()*Math.PI*2, r=rand(8,16);
+  const armor=level>2 && Math.random()<.25;
+  enemies.push({x:player.x+Math.cos(a)*r,z:player.z+Math.sin(a)*r,hp:100,maxHp:100,armor,stagger:0,cool:rand(.8,2),bob:rand(0,6),hit:0,dead:false,fall:0});
 }
 for(let i=0;i<5;i++) spawnEnemy();
 
 function reset(){
-  kills=0; hp=100; mag=24; reserve=96; player.x=0; player.z=0; player.a=0; player.cool=0; player.reload=0;
+  kills=0; hp=100; level=1; weaponIndex=0; mag=24; reserve=96; player.x=0; player.z=0; player.a=0; player.cool=0; player.reload=0;
   enemies=[]; particles=[]; bullets=[]; spawnTimer=0;
+  document.getElementById('levelName').textContent=locations[0];
   for(let i=0;i<5;i++) spawnEnemy();
   document.getElementById('kills').textContent='0'; document.getElementById('contract').textContent='SECURE THE CORE · 0/12'; updateHUD();
 }
 function updateHUD(){
   document.getElementById('mag').textContent=mag; document.querySelector('#ammo small').textContent=' / '+reserve;
   document.getElementById('hp').textContent=Math.max(0,Math.ceil(hp)); document.getElementById('healthFill').style.width=Math.max(0,hp)+'%';
+  document.getElementById('weapon').textContent=weapons[weaponIndex].name;
+  weapons[weaponIndex].ammo=mag; weapons[weaponIndex].reserve=reserve;
+  for(const el of document.querySelectorAll('#weaponWheel span')) el.classList.toggle('active',Number(el.dataset.weapon)===weaponIndex);
 }
 function notice(t){ const n=document.getElementById('notice'); n.textContent=t; n.style.opacity=1; clearTimeout(notice.timer); notice.timer=setTimeout(()=>n.style.opacity=0,800); }
 
@@ -98,10 +119,16 @@ addEventListener('keydown',e=>{ keys[e.code]=true; if(e.code==='KeyR') reload();
 addEventListener('keyup',e=>keys[e.code]=false);
 canvas.addEventListener('mousedown',e=>{ mouse.down=true; e.preventMouseDefault?.() });
 addEventListener('mouseup',()=>mouse.down=false);
-canvas.addEventListener('mousemove',e=>{ mouse.x=e.clientX; mouse.y=e.clientY; });
+canvas.addEventListener('mousemove',e=>{ mouse.x=e.clientX; mouse.y=e.clientY; if(document.pointerLockElement===canvas)mouse.dx+=e.movementX; });
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 document.getElementById('start').onclick=()=>{ reset(); running=true; document.getElementById('menu').classList.add('hidden'); canvas.requestPointerLock?.(); };
-function reload(){ if(running&&player.reload<=0&&mag<24&&reserve>0){ player.reload=1.1; notice('RELOADING'); }}
+function reload(){ const w=weapons[weaponIndex]; if(running&&player.reload<=0&&mag<w.mag&&reserve>0){ player.reload=w.reload; notice('RELOADING'); }}
+function selectWeapon(i){
+  if(!running||i<0||i>=weapons.length)return;
+  weapons[weaponIndex].ammo=mag; weapons[weaponIndex].reserve=reserve;
+  weaponIndex=i; const w=weapons[i]; mag=w.ammo; reserve=w.reserve; player.reload=0; player.cool=.2; updateHUD(); notice(w.name);
+}
+addEventListener('keydown',e=>{ if(e.code==='Digit1')selectWeapon(0); if(e.code==='Digit2')selectWeapon(1); if(e.code==='Digit3')selectWeapon(2); });
 
 // Touch controls
 let stickId=null, stickX=0, stickY=0;
@@ -115,14 +142,28 @@ document.getElementById('shoot').addEventListener('touchend',()=>mouse.down=fals
 document.getElementById('reloadTouch').addEventListener('touchstart',e=>{e.preventDefault();reload()},{passive:false});
 
 function shoot(){
+  const w=weapons[weaponIndex];
   if(player.cool>0||player.reload>0)return;
   if(mag<=0){notice('EMPTY'); player.cool=.25; reload(); return;}
-  mag--; player.cool=.12; flash=.07; shake=2;
+  mag--; player.cool=w.cool; flash=.07; shake=weaponIndex===1?5:2;
   document.getElementById('ammo').animate([{transform:'translateX(0)'},{transform:'translateX(-4px)'},{transform:'translateX(0)'}],{duration:90});
   updateHUD();
-  let closest=null,best=Infinity;
-  for(const en of enemies){ if(en.dead)continue; const dx=en.x-player.x,dz=en.z-player.z; const ang=Math.atan2(dx,dz)-player.a; const a=Math.atan2(Math.sin(ang),Math.cos(ang)); const d=Math.hypot(dx,dz); const err=Math.abs(a)*(d); if(err<.65&&d<18&&d<best){best=d;closest=en;} }
-  if(closest){closest.hp--;closest.hit=.12; closest.stagger=.15; hitFlash=.12; document.getElementById('hit').style.opacity=.55; setTimeout(()=>document.getElementById('hit').style.opacity=0,70); if(closest.hp<=0){closest.dead=true;kills++;document.getElementById('kills').textContent=kills;document.getElementById('contract').textContent=`SECURE THE CORE · ${Math.min(kills,12)}/12`;for(let i=0;i<10;i++)particles.push({x:closest.x,z:closest.z,y:rand(.4,1),vx:rand(-2,2),vz:rand(-2,2),vy:rand(1,4),life:rand(.4,1),c:Math.random()<.5?'#ffb34e':'#65e9ff'});}}
+  const shots=weaponIndex===1?w.pellets:1;
+  for(let s=0;s<shots;s++){
+    let closest=null,best=Infinity;
+    for(const en of enemies){ if(en.dead)continue; const dx=en.x-player.x,dz=en.z-player.z; const ang=Math.atan2(dx,dz)-player.a; const a=Math.atan2(Math.sin(ang),Math.cos(ang)); const spread=weaponIndex===1?rand(-.18,.18):0; const d=Math.hypot(dx,dz); const err=Math.abs(a+spread)*(d); if(err<.65&&d<w.range&&d<best){best=d;closest=en;} }
+    if(closest){
+      const damage=w.damage*(weaponIndex===2&&Math.random()<.18?1.5:1)*(closest.armor?.75:1);
+      closest.hp=Math.max(0,closest.hp-damage); closest.hit=.12; closest.stagger=.15; hitFlash=.12;
+      document.getElementById('enemyHealth').style.display='block'; document.getElementById('targetLabel').textContent=`TARGET · ${Math.ceil(closest.hp)} HP`; document.querySelector('#enemyHealth i').style.width=closest.hp+'%';
+      setTimeout(()=>document.getElementById('enemyHealth').style.display='none',500);
+      document.getElementById('hit').style.opacity=.55; setTimeout(()=>document.getElementById('hit').style.opacity=0,70);
+      if(closest.hp<=0&&!closest.dead){closest.dead=true;closest.fall=.7;kills++;document.getElementById('kills').textContent=kills;
+        const goal=8+level*4,progress=Math.min(kills,goal);document.getElementById('contract').textContent=`SECURE THE CORE · ${progress}/${goal}`;
+        for(let i=0;i<12;i++)particles.push({x:closest.x,z:closest.z,y:rand(.4,1),vx:rand(-2,2),vz:rand(-2,2),vy:rand(1,4),life:rand(.4,1),c:Math.random()<.5?'#ffb34e':'#65e9ff'});
+      }
+    }
+  }
 }
 
 function update(dt){
@@ -136,10 +177,12 @@ function update(dt){
   let mz=(keys.KeyS?1:0)-(keys.KeyW?1:0)+stickY;
   if(mx||mz){const l=Math.hypot(mx,mz)||1,mx2=mx/l,mz2=mz/l,speed=(keys.ShiftLeft?6:4)*dt; player.x+=(-Math.sin(player.a)*mx2+Math.cos(player.a)*mz2)*speed; player.z+=(-Math.cos(player.a)*mx2-Math.sin(player.a)*mz2)*speed;}
   // Camera aim follows pointer offset
-  if(document.pointerLockElement===canvas){ player.a+=(mouse.movementX||0)*.002; mouse.movementX=0; }
-  player.a+=( (mouse.x/W-.5)*.012 ); // subtle desktop touch of aim
+  if(document.pointerLockElement===canvas){ player.a+=mouse.dx*.002; mouse.dx=0; }
+  else if(!matchMedia('(pointer:coarse)').matches){ player.a+=(mouse.x-W/2)*.00008; }
   player.a=Math.atan2(Math.sin(player.a),Math.cos(player.a));
-  spawnTimer-=dt;if(spawnTimer<=0&&enemies.filter(e=>!e.dead).length<8){spawnEnemy();spawnTimer=rand(.8,1.8)}
+  spawnTimer-=dt;if(spawnTimer<=0&&enemies.filter(e=>!e.dead).length<(5+level*2)){spawnEnemy();spawnTimer=Math.max(.35,rand(.8,1.8)-level*.08)}
+  const goal=8+level*4;
+  if(kills>=goal&&level<5){level++;kills=0;hp=Math.min(100,hp+35);document.getElementById('kills').textContent='0';document.getElementById('levelName').textContent=locations[level-1];notice('LEVEL '+level+' · '+locations[level-1]);for(let i=0;i<5;i++)spawnEnemy();}
   for(const en of enemies){
     if(en.dead)continue;
     en.hit=Math.max(0,en.hit-dt); en.stagger=Math.max(0,en.stagger-dt);
@@ -147,7 +190,8 @@ function update(dt){
     if(d>1.25&&en.stagger<=0){const sp=(.85+Math.min(kills*.025,.5))*dt;en.x+=dx/d*sp;en.z+=dz/d*sp;}
     en.cool-=dt;if(d<1.8&&en.cool<=0){hp-=rand(7,11);en.cool=rand(.9,1.5);document.getElementById('damage').style.opacity=.7;setTimeout(()=>document.getElementById('damage').style.opacity=0,100);shake=8;updateHUD();if(hp<=0){running=false;document.querySelector('#menu .panel h1').innerHTML='MISSION <span>FAILED</span>';document.querySelector('#menu .panel p').textContent=`Eliminations: ${kills}. Re-enter the arena and try again.`;document.getElementById('start').textContent='REDEPLOY';document.getElementById('menu').classList.remove('hidden');}}
   }
-  enemies=enemies.filter(e=>!e.dead||e.hit>-.5);
+  for(const en of enemies) if(en.dead){en.fall=Math.min(1,en.fall+dt*.8);en.hit=Math.max(0,en.hit-dt)}
+  enemies=enemies.filter(e=>!e.dead||e.fall<1);
   for(const p of particles){p.life-=dt;p.x+=p.vx*dt;p.z+=p.vz*dt;p.y+=p.vy*dt;p.vy-=7*dt} particles=particles.filter(p=>p.life>0&&p.y>-1);
 }
 
@@ -196,10 +240,18 @@ function drawBox(x,z,h){
 }
 function drawEnemy(e){
   const p=project(e.x,.8,e.z);if(!p)return;
-  const s=p.s*1.1,bob=Math.sin(time*5+e.bob)*p.s*.04;
-  ctx.save();ctx.translate(p.x,p.y+bob); if(e.hit>.08){ctx.globalAlpha=.65;ctx.fillStyle='#fff'}else ctx.fillStyle='#20292c';
-  ctx.beginPath();ctx.moveTo(-s*.55,-s*.25);ctx.lineTo(-s*.35,-s*.75);ctx.lineTo(s*.35,-s*.75);ctx.lineTo(s*.55,-s*.25);ctx.lineTo(s*.42,s*.45);ctx.lineTo(-s*.42,s*.45);ctx.closePath();ctx.fill();
-  ctx.strokeStyle=e.hit>.08?'#fff':'#ff4d55';ctx.lineWidth=Math.max(1,p.s*.06);ctx.stroke();ctx.fillStyle='#ff514f';ctx.fillRect(-s*.25,-s*.48,s*.5,s*.12);ctx.fillStyle='#ffe0a3';ctx.fillRect(-s*.12,-s*.46,s*.24,s*.07);
+  const s=p.s*1.1,bob=Math.sin(time*5+e.bob)*p.s*.035,fall=e.dead?e.fall:0;
+  ctx.save();ctx.translate(p.x,p.y+bob);ctx.rotate(fall*1.45);ctx.globalAlpha=e.dead?Math.max(.15,1-fall*.55):1;
+  const armor=e.armor?'#46515b':'#30363a',skin='#a77960',pants='#24292d';
+  // legs, boots, torso, arms, neck and head make a readable human silhouette
+  ctx.fillStyle=pants;ctx.fillRect(-s*.28,s*.12,s*.22,s*.5);ctx.fillRect(s*.06,s*.12,s*.22,s*.5);
+  ctx.fillStyle='#111619';ctx.fillRect(-s*.34,s*.55,s*.3,s*.12);ctx.fillRect(s*.04,s*.55,s*.3,s*.12);
+  ctx.fillStyle=e.hit>.08?'#fff':armor;ctx.beginPath();ctx.moveTo(-s*.32,-s*.3);ctx.lineTo(s*.32,-s*.3);ctx.lineTo(s*.4,s*.2);ctx.lineTo(-s*.4,s*.2);ctx.closePath();ctx.fill();ctx.strokeStyle=e.armor?'#ffb34e':'#8c4544';ctx.lineWidth=Math.max(1,s*.035);ctx.stroke();
+  ctx.fillStyle=skin;ctx.fillRect(-s*.49,-s*.24,s*.16,s*.42);ctx.fillRect(s*.33,-s*.24,s*.16,s*.42);
+  ctx.fillStyle='#161c20';ctx.fillRect(-s*.38,-s*.38,s*.76,s*.15);
+  ctx.fillStyle=skin;ctx.beginPath();ctx.arc(0,-s*.52,s*.22,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#24282a';ctx.beginPath();ctx.arc(0,-s*.57,s*.23,Math.PI,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#ff4d55';ctx.fillRect(-s*.12,-s*.54,s*.07,s*.025);ctx.fillRect(s*.05,-s*.54,s*.07,s*.025);
   ctx.restore();
 }
 function drawParticle(p){const q=project(p.x,p.y,p.z);if(!q)return;ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.c;ctx.fillRect(q.x-q.s*.08,q.y-q.s*.08,q.s*.16,q.s*.16);ctx.globalAlpha=1}
